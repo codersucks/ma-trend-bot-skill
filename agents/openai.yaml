@@ -1,0 +1,8 @@
+interface:
+  display_name: "Configurable MA Trend Bot"
+  short_description: "Configurable fast/mid/slow MA bot using onchainOS"
+  brand_color: "#2563EB"
+  default_prompt: "Use $ma-357-trend-bot to evaluate a token with configurable fast/mid/slow moving averages on hourly or daily candles."
+
+policy:
+  allow_implicit_invocation: true

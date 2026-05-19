@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+.ma_trend_state.json
+.env
+.DS_Store
