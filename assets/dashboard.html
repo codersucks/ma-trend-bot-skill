@@ -83,6 +83,13 @@
     .events { max-height: 280px; overflow: auto; }
     .event { display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
     .event time { color: var(--muted); min-width: 72px; font-size: 12px; }
+    .wallet-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 5px 0; }
+    .wallet-line strong { font-size: 18px; }
+    .history { max-height: 320px; overflow: auto; }
+    .side-buy { color: var(--buy); font-weight: 700; }
+    .side-sell { color: var(--sell); font-weight: 700; }
+    .pos { color: var(--buy); }
+    .neg { color: var(--sell); }
     @media (max-width: 820px) {
       .grid { grid-template-columns: 1fr; }
       .wide { grid-column: auto; }
@@ -116,6 +123,10 @@
         <div class="value" id="pnl">-</div>
       </div>
       <div class="panel wide">
+        <div class="label">Wallet</div>
+        <div id="wallet">-</div>
+      </div>
+      <div class="panel wide">
         <div class="label">Reason</div>
         <div id="reason">-</div>
       </div>
@@ -134,6 +145,15 @@
         </table>
       </div>
       <div class="panel wide">
+        <div class="label">Trade History</div>
+        <div class="history">
+          <table>
+            <thead><tr><th>Time</th><th>Side</th><th>Quote</th><th>Price</th><th>PnL</th></tr></thead>
+            <tbody id="historyRows"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="panel wide">
         <div class="label">Events</div>
         <div class="events" id="events"></div>
       </div>
@@ -141,6 +161,9 @@
   </main>
   <script>
     const fmt = (n) => Number.isFinite(n) ? Number(n).toPrecision(8) : "-";
+    const fixed = (n, d = 4) => Number.isFinite(Number(n)) ? Number(n).toFixed(d) : "-";
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" }[c]));
+    const pct = (n) => Number.isFinite(Number(n)) ? `${(Number(n) * 100).toFixed(2)}%` : "-";
 
     function drawChart(data) {
       const canvas = document.getElementById("chart");
@@ -194,19 +217,41 @@
       document.getElementById("pnl").textContent = Number(data.paper_pnl_quote || 0).toFixed(6);
       document.getElementById("reason").textContent = data.ok ? data.reason : data.error;
       document.getElementById("token").textContent = `${data.chain || "-"} · ${data.base_token || "-"} · ${data.timeframe || "-"}`;
+      const wallet = data.wallet || {};
+      const quoteSymbol = wallet.quote_symbol || "USDT";
+      const nativeSymbol = wallet.native_symbol || "SOL";
+      document.getElementById("wallet").innerHTML = wallet.error
+        ? `<div class="small">${esc(wallet.error)}</div>`
+        : `<div class="wallet-line"><span>${esc(quoteSymbol)}</span><strong>${fixed(wallet.quote_balance, 6)}</strong></div>
+           <div class="wallet-line"><span>${esc(nativeSymbol)} gas</span><strong>${fixed(wallet.native_balance, 6)}</strong></div>`;
       const labels = data.ma_labels || { fast: "MA3", mid: "MA5", slow: "MA7" };
       document.getElementById("maRows").innerHTML = ["fast", "mid", "slow"].map(key => {
         const label = labels[key] || key.toUpperCase();
         return `<tr><td>${label}</td><td>${fmt(Number(data.ma && data.ma[key]))}</td></tr>`;
       }).join("");
+      const history = data.history || [];
+      document.getElementById("historyRows").innerHTML = history.length ? history.map(row => {
+        const side = row.side || "-";
+        const sideClass = side === "BUY" ? "side-buy" : side === "SELL" ? "side-sell" : "";
+        const pnl = Number(row.pnl_quote);
+        const pnlText = Number.isFinite(pnl) ? `${pnl >= 0 ? "+" : ""}${pnl.toFixed(6)} (${pct(row.pnl_pct)})` : "-";
+        const pnlClass = Number.isFinite(pnl) ? (pnl >= 0 ? "pos" : "neg") : "";
+        return `<tr title="${esc(row.reason || "")}">
+          <td>${row.t ? new Date(row.t * 1000).toLocaleString() : "-"}</td>
+          <td class="${sideClass}">${esc(side)}</td>
+          <td>${fixed(row.quote, 4)}</td>
+          <td>${fmt(Number(row.price))}</td>
+          <td class="${pnlClass}">${pnlText}</td>
+        </tr>`;
+      }).join("") : `<tr><td colspan="5" class="small">No trades yet</td></tr>`;
       const events = document.getElementById("events");
-      events.innerHTML = (data.events || []).map(e => `<div class="event"><time>${new Date(e.t * 1000).toLocaleTimeString()}</time><div>${e.message}</div></div>`).join("");
+      events.innerHTML = (data.events || []).map(e => `<div class="event"><time>${new Date(e.t * 1000).toLocaleTimeString()}</time><div>${esc(e.message)}</div></div>`).join("");
       drawChart(data);
     }
 
     async function poll() {
       try {
-        const res = await fetch("/api/state", { cache: "no-store" });
+        const res = await fetch("api/state", { cache: "no-store" });
         render(await res.json());
       } catch (e) {
         render({ ok: false, error: String(e), updated_at: Date.now() / 1000, events: [] });
